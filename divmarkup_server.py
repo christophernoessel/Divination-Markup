@@ -28,6 +28,7 @@
 
 import os
 import re
+import subprocess
 import sys
 import webbrowser
 from threading import Timer
@@ -523,6 +524,23 @@ def api_write():
 
 
 # ================================================================ start
+def pick_file():
+    """Show the file picker in a throwaway Python process.
+
+    Calling select_file() here would turn this server into a macOS GUI app
+    that never runs an event loop again; macOS then treats it as frozen and
+    shows the beach ball whenever it is the active app. A child process
+    exits as soon as the dialog closes, so nothing is left behind."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    result = subprocess.run(
+        [sys.executable, '-c',
+         'from file_functions import select_file; print(select_file() or "")'],
+        capture_output=True, text=True, cwd=here,
+    )
+    lines = result.stdout.strip().splitlines()
+    return lines[-1] if lines else ''
+
+
 def main():
     global markup_manager, ask_claude
 
@@ -530,7 +548,7 @@ def main():
         file_path = sys.argv[1]
     else:
         print('Select the file to markup.')
-        file_path = select_file()
+        file_path = pick_file()
     if not file_path or not os.path.exists(file_path):
         print('No file selected. Exiting.')
         sys.exit(1)
