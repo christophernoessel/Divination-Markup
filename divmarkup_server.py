@@ -77,6 +77,28 @@ def has_meaningful_content(text):
     return len(re.sub(r'[\s.,;:!?\'"]+', '', text)) > 0
 
 
+def related_nouns(word):
+    """Noun lemmas linked to word's non-noun senses by WordNet's
+    derivational-morphology pointers (sincere → sincerity), plus adjective
+    pertainyms (musical → music). Returns sorted distinct lemma names."""
+    target = word.lower()
+    found = set()
+    for synset in wn.synsets(word):
+        if synset.pos() == 'n':
+            continue
+        for lemma in synset.lemmas():
+            if lemma.name().lower() != target:
+                continue
+            links = list(lemma.derivationally_related_forms())
+            pertainyms = getattr(lemma, 'pertainyms', None)
+            if pertainyms:
+                links += list(pertainyms())
+            for rel in links:
+                if rel.synset().pos() == 'n' and rel.name().lower() != target:
+                    found.add(rel.name())
+    return sorted(found)
+
+
 def synset_definition(synset_id):
     try:
         return wn.synset(synset_id).definition()
@@ -290,9 +312,24 @@ def api_add_word():
     mgr = session_for(i)
     checked = mgr.check_spelling(word)      # corrected word, or None
     if checked is None:
+        # check_spelling also rejects real words with a single synset; a
+        # derivational lookup can still rescue those (e.g. an adjective).
+        related = related_nouns(word)
         return jsonify({
             'senses': serialize_senses(mgr),
-            'message': f'No noun senses found for “{word}”, and no spelling fix helped.',
+            'related': related,
+            'message': (f'“{word}” isn’t a noun — related nouns are on the left.'
+                        if related else
+                        f'No noun senses found for “{word}”, and no spelling fix helped.'),
+        })
+    if not wn.synsets(checked, pos=wn.NOUN):
+        related = related_nouns(checked)
+        return jsonify({
+            'senses': serialize_senses(mgr),   # unchanged — no empty group added
+            'related': related,
+            'message': (f'“{checked}” isn’t a noun — related nouns are on the left.'
+                        if related else
+                        f'“{checked}” has no noun senses, and WordNet lists no related nouns.'),
         })
     mgr.add_word_with_synsets(checked)
     return jsonify({
